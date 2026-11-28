@@ -1,3 +1,11 @@
+/**
+ * Regras do Quiz.
+ *
+ * Modo local: as perguntas vêm de questions.js com o gabarito e a correção é feita aqui.
+ * Modo remoto (logado): as perguntas chegam uma a uma da MST API sem gabarito
+ * (NextQuestionResponse); a correção (AnswerResponse) e a nota (QuizResultResponse)
+ * vêm do servidor. Nos dois modos o estado tem o mesmo formato para a tela.
+ */
 export function performancePercent(correct, total) {
   if (!total) return 0
   return Math.floor((correct * 100) / total)
@@ -60,4 +68,58 @@ export function advanceQuiz(state) {
     }
   }
   return { ...state, index, selected: null }
+}
+
+/** Tentativa aberta na API (QuizAttemptResponse): as perguntas ainda vão chegar. */
+export function createRemoteQuizState({ totalQuestions }) {
+  return {
+    questions: [],
+    total: totalQuestions,
+    index: 0,
+    correct: 0,
+    selected: null,
+    phase: 'loading',
+    remote: true,
+  }
+}
+
+/** Encaixa a NextQuestionResponse na posição que o servidor informa. */
+export function receiveQuestion(state, next) {
+  const questions = state.questions.slice()
+  questions[next.index] = {
+    id: next.questionId,
+    question: next.text,
+    answers: (next.options ?? []).map((option) => ({ id: option.id, text: option.text, correct: false })),
+  }
+  return { ...state, questions, total: next.total ?? state.total, index: next.index, selected: null, phase: 'question' }
+}
+
+/** Marca a alternativa escolhida e o gabarito que veio na AnswerResponse. */
+export function applyServerAnswer(state, answerIndex, { correctOptionId, correctCount }) {
+  if (state.phase !== 'question' || state.selected !== null) return state
+  const questions = state.questions.slice()
+  const question = questions[state.index]
+  if (!question) return state
+  questions[state.index] = {
+    ...question,
+    answers: question.answers.map((answer) => ({ ...answer, correct: answer.id === correctOptionId })),
+  }
+  return { ...state, questions, selected: answerIndex, correct: correctCount ?? state.correct }
+}
+
+export function hasMoreQuestions(state) {
+  return state.index + 1 < (state.total ?? state.questions.length)
+}
+
+/** Fecha a tentativa com a QuizResultResponse. */
+export function finishRemoteQuiz(state, { correctCount, total, performance, message }) {
+  const percent = performance ?? performancePercent(correctCount, total)
+  return {
+    ...state,
+    phase: 'finished',
+    correct: correctCount ?? state.correct,
+    total: total ?? state.total,
+    percent,
+    message: message || performanceMessage(percent),
+  }
 }
