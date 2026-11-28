@@ -1,4 +1,15 @@
-import { createSudokuState, formatClock, inputDigit, pickPuzzle, revealSolution, tick } from './engine'
+import {
+  NOTICES,
+  applyServerEntry,
+  classifyInput,
+  createRemoteSudokuState,
+  createSudokuState,
+  formatClock,
+  inputDigit,
+  pickPuzzle,
+  revealSolution,
+  tick,
+} from './engine'
 import { puzzles } from './puzzles'
 
 describe('sudoku', () => {
@@ -49,5 +60,31 @@ describe('sudoku', () => {
     expect(ended.status).toBe('lost')
     expect(formatClock(125)).toBe('02:05')
     expect(pickPuzzle([puzzle, puzzle], () => 0.9).index).toBe(1)
+  })
+
+  test('modo remoto: monta a grade sem solução e aplica a conferência do servidor', () => {
+    const givens = '5' + '0'.repeat(80)
+    const state = createRemoteSudokuState({ givens, grid: givens, mistakes: 0, mistakesAllowed: 3, timeLimitSeconds: 300, elapsedSeconds: 10 })
+    expect(state.solution).toBeNull()
+    expect(state.cells[0]).toEqual({ value: '5', given: true })
+    expect(state.lives).toBe(3)
+    expect(state.secondsLeft).toBe(290)
+    expect(classifyInput(state, 0, '1')).toBe('given')
+    expect(classifyInput(state, 1, 'x')).toBe('ignore')
+    expect(classifyInput(state, 1, '7')).toBe('digit')
+
+    const wrong = applyServerEntry(state, 1, '7', { correct: false, mistakes: 1, mistakesAllowed: 3, finished: false })
+    expect(wrong.lives).toBe(2)
+    expect(wrong.notice).toBe(NOTICES.wrong)
+    expect(wrong.cells[1].value).toBe('')
+
+    const right = applyServerEntry(wrong, 1, '8', { correct: true, mistakes: 1, mistakesAllowed: 3, finished: true, result: 'WIN' })
+    expect(right.cells[1].value).toBe('8')
+    expect(right.status).toBe('solved')
+    expect(classifyInput(right, 2, '1')).toBe('ignore')
+
+    const revealed = revealSolution(state, '1'.repeat(81))
+    expect(revealed.status).toBe('abandoned')
+    expect(revealed.cells[80].value).toBe('1')
   })
 })

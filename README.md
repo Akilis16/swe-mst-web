@@ -10,15 +10,15 @@ npm test
 npm run dev
 ```
 
-A API esperada é a do Swagger em `http://localhost:4000`. No desenvolvimento o Vite encaminha `/api` para `VITE_API_URL` (veja `.env.example`). O placar não é enviado pelo browser: a partida abre com `POST /api/v1/play-sessions` e termina com `finish` ou `abandon`.
+A API esperada é a do Swagger em `http://localhost:4000`. No desenvolvimento o Vite encaminha `/api` para `VITE_API_URL` (veja `.env.example`). O placar não é enviado pelo browser: cada jogo abre a própria sessão no seu endpoint de início e o servidor calcula a pontuação ao encerrar.
 
 ## Login (opcional)
 
 `/entrar` e `/cadastro` usam `POST /api/v1/auth/login` e `POST /api/v1/auth/register`. O JWT fica em `localStorage` (`mst.auth`) e o cliente HTTP (`src/api/http.js`) envia `Authorization: Bearer` automaticamente; um `401` descarta o token. Sem login os jogos continuam funcionando em modo local.
 
-## Memória, forca e 2048
+## Partidas na API
 
-Esses três jogos usam os endpoints próprios da MST API, em que o servidor decide cada jogada. O hook `src/hooks/useGameRound.js` escolhe o modo:
+Os seis jogos usam os endpoints próprios da MST API, em que o servidor decide cada jogada. O hook `src/hooks/useGameRound.js` escolhe o modo:
 
 | Situação | O que acontece |
 |---|---|
@@ -29,11 +29,14 @@ Esses três jogos usam os endpoints próprios da MST API, em que o servidor deci
 
 | Jogo | Rota | Endpoints |
 |---|---|---|
+| Jogo da Velha | `/jogos/velha/local`, `/jogos/velha/cpu` | `POST /tic-tac-toe/matches` (`LOCAL_2P` ou `VS_COMPUTER`), `POST /tic-tac-toe/matches/{id}/moves` (`{ row, col }`); contra o computador, o O vem na mesma resposta |
+| Quiz | `/jogos/quiz` | `POST /quiz/attempts`, `GET /quiz/attempts/{id}/questions/next`, `POST /quiz/attempts/{id}/answers`, `POST /quiz/attempts/{id}/finish` |
+| Sudoku | `/jogos/sudoku` | `POST /sudoku/attempts` (`difficulty`, `timeLimitSeconds`), `POST /sudoku/attempts/{id}/entries`, `POST /sudoku/attempts/{id}/reveal` |
 | Jogo da Memória | `/jogos/memoria` | `GET /memory/themes`, `POST /memory/rounds`, `POST /memory/rounds/{id}/moves` |
 | Jogo da Forca | `/jogos/forca` | `GET /hangman/categories`, `POST /hangman/rounds`, `POST /hangman/rounds/{id}/guesses` |
 | 2048 | `/jogos/2048` | `POST /2048/rounds`, `POST /2048/rounds/{id}/moves` |
 
-Os motores locais devolvem as jogadas no mesmo formato das respostas da API (`MemoryMoveResponse`, `GuessResponse`, `Game2048MoveResponse`), então o componente aplica as duas do mesmo jeito. As imagens das cartas ficam em `public/img/Jogo_da_Memoria/`, no caminho que a API devolve em `imagePath`.
+Os motores locais devolvem as jogadas no mesmo formato das respostas da API (`TicTacToeMatchResponse`, `MemoryMoveResponse`, `GuessResponse`, `Game2048MoveResponse`), então o componente aplica as duas do mesmo jeito. No quiz e no sudoku logados, o gabarito fica no servidor: as perguntas chegam sem a alternativa correta e o puzzle chega só com as casas dadas; a correção volta a cada resposta ou casa preenchida. Os módulos `src/api/*Api.js` expõem `roundId` a partir do `matchId`/`attemptId` de cada jogo para o hook tratar todos do mesmo jeito. As imagens das cartas ficam em `public/img/Jogo_da_Memoria/`, no caminho que a API devolve em `imagePath`.
 
 ## Docker
 

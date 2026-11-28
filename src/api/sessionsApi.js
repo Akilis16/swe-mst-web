@@ -2,8 +2,11 @@ import { request } from './http'
 import { routes } from './routes'
 
 /**
- * A pontuação não vai no corpo. O servidor calcula ao encerrar a sessão.
- * Gabarito (correção do quiz, solução do sudoku) só existe no fim da partida.
+ * Sessões de jogo genéricas da MST API.
+ * Os jogos abrem a própria sessão nos seus endpoints (tictactoeApi, quizApi,
+ * sudokuApi, memoryApi, hangmanApi, game2048Api); aqui ficam a abertura
+ * genérica (`{ gameSlug }`), consulta, encerramento, abandono e histórico.
+ * A pontuação nunca vai no corpo: o servidor calcula ao encerrar.
  */
 export const sessionsApi = {
   open(body) {
@@ -24,23 +27,5 @@ export const sessionsApi = {
     if (params.size) query.set('size', String(params.size))
     const suffix = query.toString() ? `?${query}` : ''
     return request(`${routes.myPlaySessions}${suffix}`)
-  },
-  tictactoeMove(id, { cell, symbol }) {
-    return request(routes.tictactoeMove(id), {
-      method: 'POST',
-      body: { cell, symbol },
-    })
-  },
-  quizAnswer(id, { questionIndex, choiceIndex }) {
-    return request(routes.quizAnswer(id), {
-      method: 'POST',
-      body: { questionIndex, choiceIndex },
-    })
-  },
-  sudokuCell(id, { index, value }) {
-    return request(routes.sudokuCell(id), {
-      method: 'POST',
-      body: { index, value },
-    })
   },
 }

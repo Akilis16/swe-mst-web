@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { sessionsApi } from '../../api/sessionsApi'
+import { sudokuApi } from '../../api/sudokuApi'
 import {
   INITIAL_LIVES,
   LEVELS,
-  TIME_OPTIONS_MINUTES,
+  NOTICES,
+  applyServerEntry,
+  classifyInput,
+  createRemoteSudokuState,
   createSudokuState,
   formatClock,
   inputDigit,
@@ -12,16 +15,19 @@ import {
   tick,
 } from '../../games/sudoku/engine'
 import { puzzles } from '../../games/sudoku/puzzles'
-import { usePlaySession } from '../../hooks/usePlaySession'
+import { useGameRound } from '../../hooks/useGameRound'
 import { SudokuGrid } from './SudokuGrid'
 
+const CONNECTION_LOST = 'A conexão com o servidor caiu. Uma nova partida começou sem salvar.'
+
 export function SudokuGame({ random = Math.random }) {
+  const session = useGameRound()
   const [level, setLevel] = useState('easy')
   const [minutes, setMinutes] = useState(5)
   const [started, setStarted] = useState(false)
   const [state, setState] = useState(null)
-  const session = usePlaySession('sudoku')
-  const closed = useRef(false)
+  const [notice, setNotice] = useState('')
+  const busy = useRef(false)
 
   useEffect(() => {
     if (!started || !state || state.status !== 'playing') return undefined
@@ -31,48 +37,80 @@ export function SudokuGame({ random = Math.random }) {
     return () => clearInterval(timer)
   }, [started, state?.status])
 
+  // O relógio é contado no cliente; no servidor a tentativa expira sozinha.
+  // Quando o tempo acaba aqui, a sessão aberta é abandonada.
   useEffect(() => {
-    if (!state || state.status === 'playing' || closed.current) return
-    closed.current = true
-    if (state.status === 'abandoned') session.abandon()
-    else session.finish()
+    if (state?.remote && state.status === 'lost' && state.notice === NOTICES.timeout) session.abandon()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.status])
 
-  function begin(nextLevel = level, nextMinutes = minutes) {
-    if (state?.status === 'playing') session.abandon()
-    closed.current = false
-    const { puzzle } = pickPuzzle(puzzles[nextLevel], random)
-    const rank = LEVELS.find((item) => item.id === nextLevel)?.rank
-    setState(
-      createSudokuState({
-        mask: puzzle.mask,
-        solution: puzzle.solution,
-        lives: INITIAL_LIVES,
-        seconds: nextMinutes * 60,
-      }),
+  async function begin(nextLevel = level, nextMinutes = minutes, { localOnly = false, message = '' } = {}) {
+    busy.current = true
+    setNotice(message)
+    const rank = LEVELS.find((item) => item.id === nextLevel)
+    const outcome = await session.start(
+      localOnly
+        ? async () => null
+        : () => sudokuApi.start({ difficulty: rank.code, timeLimitSeconds: nextMinutes * 60 }),
     )
-    setStarted(true)
-    session.open({ level: rank, minutes: nextMinutes })
-  }
-
-  function onInput(index, raw) {
-    if (!state || state.status !== 'playing') return
-    const digit = raw.slice(-1)
-    const next = inputDigit(state, index, digit)
-    if (next !== state && digit && next.notice !== 'SUDOKU_CELL_IS_GIVEN') {
-      session.send((id) => sessionsApi.sudokuCell(id, { index, value: digit }))
+    if (outcome.status === 'stale') return
+    if (outcome.status === 'online') {
+      setState(createRemoteSudokuState(outcome.round))
+    } else {
+      const { puzzle } = pickPuzzle(puzzles[nextLevel], random)
+      setState(
+        createSudokuState({
+          mask: puzzle.mask,
+          solution: puzzle.solution,
+          lives: INITIAL_LIVES,
+          seconds: nextMinutes * 60,
+        }),
+      )
     }
-    setState(next)
+    setStarted(true)
+    busy.current = false
   }
 
-  function reveal() {
-    setState((current) => (current ? revealSolution(current) : current))
+  async function onInput(index, raw) {
+    if (!state || state.status !== 'playing' || busy.current) return
+    const digit = raw.slice(-1)
+    if (!state.remote) {
+      setState(inputDigit(state, index, digit))
+      return
+    }
+    const kind = classifyInput(state, index, digit)
+    if (kind === 'given' || kind === 'ignore') return
+    busy.current = true
+    const outcome = await session.play((id) =>
+      sudokuApi.entry(id, { cellIdx: index, value: kind === 'digit' ? Number(digit) : undefined }),
+    )
+    busy.current = false
+    if (outcome.status === 'online') {
+      setState((current) => applyServerEntry(current, index, digit, outcome.result))
+    } else if (outcome.status === 'lost') {
+      begin(level, minutes, { localOnly: true, message: CONNECTION_LOST })
+    }
+  }
+
+  async function reveal() {
+    if (!state || state.status !== 'playing' || busy.current) return
+    if (!state.remote) {
+      setState((current) => (current ? revealSolution(current) : current))
+      return
+    }
+    busy.current = true
+    const outcome = await session.play((id) => sudokuApi.reveal(id))
+    busy.current = false
+    if (outcome.status === 'online') {
+      setState((current) => revealSolution(current, outcome.result.solution))
+    } else if (outcome.status === 'lost') {
+      begin(level, minutes, { localOnly: true, message: CONNECTION_LOST })
+    }
   }
 
   const locked = started && state?.status === 'playing'
-  const notice = state?.notice && state.notice !== 'SUDOKU_CELL_IS_GIVEN' ? state.notice : ''
-  const clock = formatClock(state ? state.secondsLeft : minutes * 60)
+  const statusNotice = state?.notice && state.notice !== 'SUDOKU_CELL_IS_GIVEN' ? state.notice : ''
+  const clock = formatClock(state && state.secondsLeft !== null ? state.secondsLeft : minutes * 60)
   const [clockMin, clockSec] = clock.split(':')
 
   return (
@@ -194,13 +232,19 @@ export function SudokuGame({ random = Math.random }) {
         onInput={onInput}
       />
 
-      {notice ? (
+      {statusNotice ? (
         <p className={`banner ${state.status === 'solved' ? 'win' : ''} ${state.status === 'lost' ? 'loss' : ''}`} role="status">
-          {notice}
+          {statusNotice}
         </p>
       ) : null}
 
       {session.serverScore !== null ? <p className="status-line">Pontuação: {session.serverScore}</p> : null}
+
+      {notice ? (
+        <p className="banner loss" role="status">
+          {notice}
+        </p>
+      ) : null}
     </section>
   )
 }
