@@ -1,69 +1,99 @@
-import { useEffect, useState } from 'react'
-import { sessionsApi } from '../../api/sessionsApi'
+import { useEffect, useRef, useState } from 'react'
+import { tictactoeApi } from '../../api/tictactoeApi'
 import {
+  API_MODES,
   applyMove,
   chooseCpuIndex,
   createBoard,
+  createMatchState,
   findWinner,
   isDraw,
   opponent,
+  toRowCol,
 } from '../../games/tictactoe/engine'
-import { usePlaySession } from '../../hooks/usePlaySession'
+import { useGameRound } from '../../hooks/useGameRound'
 import { Board } from './Board'
 
+const CONNECTION_LOST = 'A conexão com o servidor caiu. Uma nova partida começou sem salvar.'
+
 export function TicTacToeGame({ mode, cpuDelayMs = 300, random = Math.random }) {
+  const session = useGameRound()
   const [board, setBoard] = useState(createBoard)
   const [player, setPlayer] = useState('X')
   const [result, setResult] = useState(null)
-  const session = usePlaySession('tictactoe')
+  const [notice, setNotice] = useState('')
+  // true quando a partida roda só no navegador (visitante ou API indisponível).
+  const local = useRef(true)
+  const busy = useRef(false)
 
   useEffect(() => {
-    session.open({ mode })
+    begin()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
 
+  // Jogada do computador no modo local; online, o servidor responde o O na mesma chamada.
   useEffect(() => {
-    if (mode !== 'cpu' || player !== 'O' || result) return undefined
+    if (!local.current || mode !== 'cpu' || player !== 'O' || result) return undefined
     const timer = setTimeout(() => {
       const index = chooseCpuIndex(board, random)
-      if (index >= 0) commit(index, 'O')
+      if (index >= 0) commitLocal(index, 'O')
     }, cpuDelayMs)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, player, result, mode, cpuDelayMs])
 
-  function commit(index, symbol) {
+  function apply({ board: nextBoard, player: nextPlayer, result: nextResult }) {
+    setBoard(nextBoard)
+    setPlayer(nextPlayer)
+    setResult(nextResult)
+  }
+
+  async function begin({ localOnly = false, message = '' } = {}) {
+    busy.current = false
+    setNotice(message)
+    const outcome = await session.start(
+      localOnly ? async () => null : () => tictactoeApi.start({ mode: API_MODES[mode] }),
+    )
+    if (outcome.status === 'stale') return
+    if (outcome.status === 'online') {
+      local.current = false
+      apply(createMatchState(outcome.round))
+    } else {
+      local.current = true
+      apply({ board: createBoard(), player: 'X', result: null })
+    }
+  }
+
+  function commitLocal(index, symbol) {
     const move = applyMove(board, index, symbol)
     if (!move.ok) return
     const next = move.board
-    setBoard(next)
-    session.send((id) => sessionsApi.tictactoeMove(id, { cell: index + 1, symbol }))
-
     const winner = findWinner(next)
     if (winner) {
-      setResult({ type: 'win', winner })
-      session.finish()
-      return
+      apply({ board: next, player: symbol, result: { type: 'win', winner } })
+    } else if (isDraw(next)) {
+      apply({ board: next, player: symbol, result: { type: 'draw', winner: null } })
+    } else {
+      apply({ board: next, player: opponent(symbol), result: null })
     }
-    if (isDraw(next)) {
-      setResult({ type: 'draw', winner: null })
-      session.finish()
-      return
+  }
+
+  async function commitRemote(index) {
+    busy.current = true
+    const outcome = await session.play((id) => tictactoeApi.move(id, toRowCol(index)))
+    busy.current = false
+    if (outcome.status === 'online') {
+      apply(createMatchState(outcome.result))
+    } else if (outcome.status === 'lost') {
+      begin({ localOnly: true, message: CONNECTION_LOST })
     }
-    setPlayer(opponent(symbol))
   }
 
   function onPlay(index) {
-    if (result) return
+    if (result || busy.current) return
     if (mode === 'cpu' && player !== 'X') return
-    commit(index, player)
-  }
-
-  function restart() {
-    setBoard(createBoard())
-    setPlayer('X')
-    setResult(null)
-    session.open({ mode })
+    if (local.current) commitLocal(index, player)
+    else commitRemote(index)
   }
 
   const message = resultMessage(result, mode)
@@ -77,9 +107,14 @@ export function TicTacToeGame({ mode, cpuDelayMs = 300, random = Math.random }) 
         {message || `JOGADOR DA VEZ: ${player}`}
       </h2>
       {session.serverScore !== null ? <p className="status-line">Pontuação: {session.serverScore}</p> : null}
+      {notice ? (
+        <p className="banner loss" role="status">
+          {notice}
+        </p>
+      ) : null}
       {result ? (
         <div className="velha-actions">
-          <button className="btn-jogar" type="button" onClick={restart}>
+          <button className="btn-jogar" type="button" onClick={() => begin()}>
             <h1>Jogar de novo</h1>
           </button>
         </div>
@@ -91,6 +126,6 @@ export function TicTacToeGame({ mode, cpuDelayMs = 300, random = Math.random }) 
 function resultMessage(result, mode) {
   if (!result) return ''
   if (result.type === 'draw') return 'DEU EMPATE!'
-  if (mode === 'cpu' && result.winner === 'O') return "O COMPUTADOR GANHOU!"
+  if (mode === 'cpu' && result.winner === 'O') return 'O COMPUTADOR GANHOU!'
   return `O JOGADOR '${result.winner}' GANHOU!`
 }

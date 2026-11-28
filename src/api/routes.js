@@ -1,8 +1,7 @@
 /**
- * Contrato HTTP do cliente.
- * Sessões batem com o Swagger da MST API (localhost:4000).
- * Catálogo e jogadas ficam centralizados aqui para o backend encaixar
- * sem espalhar caminhos pelos componentes.
+ * Contrato HTTP do cliente, espelhando o Swagger da MST API (localhost:4000).
+ * Cada jogo tem endpoint próprio de início, que já abre a sessão de jogo;
+ * /play-sessions fica para consultar, encerrar e abandonar sessões.
  */
 export const routes = {
   authLogin: '/api/v1/auth/login',
@@ -14,9 +13,15 @@ export const routes = {
   finishSession: (id) => `/api/v1/play-sessions/${id}/finish`,
   abandonSession: (id) => `/api/v1/play-sessions/${id}/abandon`,
   myPlaySessions: '/api/v1/me/play-sessions',
-  tictactoeMove: (id) => `/api/v1/play-sessions/${id}/tictactoe/moves`,
-  quizAnswer: (id) => `/api/v1/play-sessions/${id}/quiz/answers`,
-  sudokuCell: (id) => `/api/v1/play-sessions/${id}/sudoku/cells`,
+  tictactoeMatches: '/api/v1/tic-tac-toe/matches',
+  tictactoeMove: (id) => `/api/v1/tic-tac-toe/matches/${id}/moves`,
+  quizAttempts: '/api/v1/quiz/attempts',
+  quizNextQuestion: (id) => `/api/v1/quiz/attempts/${id}/questions/next`,
+  quizAnswer: (id) => `/api/v1/quiz/attempts/${id}/answers`,
+  quizFinish: (id) => `/api/v1/quiz/attempts/${id}/finish`,
+  sudokuAttempts: '/api/v1/sudoku/attempts',
+  sudokuEntry: (id) => `/api/v1/sudoku/attempts/${id}/entries`,
+  sudokuReveal: (id) => `/api/v1/sudoku/attempts/${id}/reveal`,
   memoryThemes: '/api/v1/memory/themes',
   memoryRounds: '/api/v1/memory/rounds',
   memoryMove: (id) => `/api/v1/memory/rounds/${id}/moves`,
@@ -30,13 +35,24 @@ export const routes = {
 export const ApiCode = {
   VALIDATION_FAILED: 'VALIDATION_FAILED',
   NOT_FOUND: 'NOT_FOUND',
+  FORBIDDEN: 'FORBIDDEN',
+  SESSION_FORBIDDEN: 'SESSION_FORBIDDEN',
   SESSION_ALREADY_ENDED: 'SESSION_ALREADY_ENDED',
-  TICTACTOE_CELL_ALREADY_MATCHED: 'TICTACTOE_CELL_ALREADY_MATCHED',
+  SESSION_ABANDONED: 'SESSION_ABANDONED',
+  TICTACTOE_CELL_OCCUPIED: 'TICTACTOE_CELL_OCCUPIED',
+  TICTACTOE_NOT_YOUR_TURN: 'TICTACTOE_NOT_YOUR_TURN',
+  TICTACTOE_MATCH_FINISHED: 'TICTACTOE_MATCH_FINISHED',
   MEMORY_POSITION_ALREADY_MATCHED: 'MEMORY_POSITION_ALREADY_MATCHED',
   MEMORY_POSITION_ALREADY_REVEALED: 'MEMORY_POSITION_ALREADY_REVEALED',
   MEMORY_ROUND_FINISHED: 'MEMORY_ROUND_FINISHED',
   QUIZ_QUESTION_ALREADY_ANSWERED: 'QUIZ_QUESTION_ALREADY_ANSWERED',
+  QUIZ_NO_MORE_QUESTIONS: 'QUIZ_NO_MORE_QUESTIONS',
+  QUIZ_QUESTIONS_PENDING: 'QUIZ_QUESTIONS_PENDING',
+  QUIZ_ATTEMPT_FINISHED: 'QUIZ_ATTEMPT_FINISHED',
+  QUIZ_OPTION_INVALID: 'QUIZ_OPTION_INVALID',
   SUDOKU_CELL_IS_GIVEN: 'SUDOKU_CELL_IS_GIVEN',
+  SUDOKU_ATTEMPT_FINISHED: 'SUDOKU_ATTEMPT_FINISHED',
+  SUDOKU_TIME_LIMIT_INVALID: 'SUDOKU_TIME_LIMIT_INVALID',
   HANGMAN_LETTER_ALREADY_USED: 'HANGMAN_LETTER_ALREADY_USED',
   HANGMAN_ROUND_FINISHED: 'HANGMAN_ROUND_FINISHED',
   GAME2048_ROUND_FINISHED: 'GAME2048_ROUND_FINISHED',

@@ -3,7 +3,7 @@ import { sessionsApi } from '../api/sessionsApi'
 import { useAuth } from '../auth/AuthContext'
 
 /**
- * Partida dos jogos com regras no servidor (memória, forca e 2048).
+ * Partida dos jogos com regras no servidor (velha, quiz, sudoku, memória, forca e 2048).
  *
  * Sem login a partida roda só no navegador e a API não é chamada.
  * Logado, a partida abre no servidor e cada jogada é decidida por ele; se a API
@@ -28,6 +28,12 @@ export function useGameRound() {
     round.current = null
     if (current?.playSessionId) sessionsApi.abandon(current.playSessionId).catch(() => { })
   }, [])
+
+  /** Abandona a partida aberta no servidor (ex.: tempo esgotado no cliente). */
+  const abandon = useCallback(() => {
+    generation.current += 1
+    discard()
+  }, [discard])
 
   useEffect(
     () => () => {
@@ -89,7 +95,7 @@ export function useGameRound() {
     }
   }, [])
 
-  return { connection, serverScore, start, play }
+  return { connection, serverScore, start, play, abandon }
 }
 
 function isRuleRejection(error) {

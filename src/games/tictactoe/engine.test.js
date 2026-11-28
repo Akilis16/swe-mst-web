@@ -21,7 +21,7 @@ describe('jogo da velha', () => {
     const first = applyMove(createBoard(), 0, 'X')
     const second = applyMove(first.board, 0, 'O')
     expect(second.ok).toBe(false)
-    expect(second.code).toBe('TICTACTOE_CELL_ALREADY_MATCHED')
+    expect(second.code).toBe('TICTACTOE_CELL_OCCUPIED')
     expect(second.board[0]).toBe('X')
   })
 
